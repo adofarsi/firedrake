@@ -489,7 +489,8 @@ class Function(ufl.Coefficient, FunctionMixin):
         return self.assign(PETSc.ScalarType(0), subset=subset)
 
     @PETSc.Log.EventDecorator()
-    def assign(self, expr, subset=None, allow_missing_dofs=False, **kwargs):
+    def assign(self, expr: ufl.core.expr.Expr | Number | Collection, subset: object = None,
+               allow_missing_dofs: bool = False, **kwargs: object) -> "Function":
         """Set value to the pointwise value of expr.
 
         Parameters
@@ -540,7 +541,8 @@ class Function(ufl.Coefficient, FunctionMixin):
 
     @FunctionMixin._ad_annotate_assign
     @_with_mesh_heavy_cache
-    def _assign(self, expr, subset=None, allow_missing_dofs=False):
+    def _assign(self, expr: ufl.core.expr.Expr | Number | Collection, subset: object = None,
+                allow_missing_dofs: bool = False) -> "Function":
         from firedrake.assign import Assigner, parse_subset
 
         subset = parse_subset(subset)

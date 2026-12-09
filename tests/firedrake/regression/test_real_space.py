@@ -565,6 +565,8 @@ def test_mesh_independent_real_space(shape):
     h = Function(P, val=x)
     g = Cofunction(P.dual(), val=y.copy())
     assert not extract_domains(g)
+    with pytest.raises(ValueError, match="same mesh-independent function space"):
+        Function(Q).assign(h)
     with pytest.raises(ValueError, match="function space"):
         Cofunction(Q.dual(), val=g)
     with h.dat.vec_ro as vec:
@@ -621,8 +623,11 @@ def test_nonspatial_integral_and_derivative(shape):
 
 @pytest.mark.parallel(nprocs=[1, 2])
 def test_nonspatial_sum_and_adjoint():
+    from firedrake.utils import complex_mode
+
     pspace = FunctionSpace(NonSpatialDomain(COMM_WORLD), "Real", 0)
     p = Function(pspace, val=2.0)
+    weight = 1 + 2j if complex_mode else 1
     meshes = (UnitIntervalMesh(4), UnitSquareMesh(2, 2))
     losses = []
     for i, mesh in enumerate(meshes, start=1):
@@ -631,18 +636,18 @@ def test_nonspatial_sum_and_adjoint():
         losses.append(inner(u, p) * dx(domain=mesh))
         mass = assemble(p * inner(TrialFunction(V), TestFunction(V)) * dx)
         assert assemble(action(assemble(action(mass, u)), u)) == pytest.approx(2 * i**2)
-        B = inner(TrialFunction(pspace), TestFunction(V)) * dx(domain=mesh)
+        B = weight * inner(TrialFunction(pspace), TestFunction(V)) * dx(domain=mesh)
         with pytest.raises(NotImplementedError, match="matfree"):
             assemble(B)
         matrix = assemble(B, mat_type="matfree")
         image = assemble(action(matrix, p))
         pullback = assemble(action(adjoint(B), u))
-        assert assemble(action(image, u)) == pytest.approx(2 * i)
-        assert assemble(action(pullback, p)) == pytest.approx(2 * i)
+        assert assemble(action(image, u)) == pytest.approx(2 * i * weight)
+        assert assemble(action(pullback, p)) == pytest.approx(2 * i * np.conj(weight))
         transpose = Cofunction(pspace.dual())
         with u.dat.vec_ro as left, transpose.dat.vec_wo as right:
             matrix.petscmat.multHermitian(left, right)
-        assert transpose.dat.data_ro_with_halos.item() == pytest.approx(i)
+        assert transpose.dat.data_ro_with_halos.item() == pytest.approx(i * np.conj(weight))
     assert assemble(sum(losses)) == pytest.approx(6)
     gradient = assemble(sum(derivative(loss, p) for loss in losses))
     assert gradient.function_space() == pspace.dual()

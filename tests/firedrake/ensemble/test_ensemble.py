@@ -457,6 +457,8 @@ def test_nonspatial_transfer(shape):
 
 @pytest.mark.parallel(nprocs=3)
 def test_nonspatial_transfer_direction_and_shape():
+    import numpy as np
+
     world = COMM_WORLD
     group = world.Split(int(world.rank == 0))
     try:
@@ -467,6 +469,12 @@ def test_nonspatial_transfer_direction_and_shape():
         shape = () if world.rank == 0 else (2,)
         with pytest.raises(ValueError, match="same value shape"):
             Function(ValueSpace(group, shape)).assign(p)
+        subset = [] if group.size == 1 else None
+        with pytest.raises(ValueError, match="whole value"):
+            q.assign(p, subset=subset)
+        dtype = np.int32 if group.size == 1 else p.dat.dtype
+        with pytest.raises(ValueError, match="matching scalar types"):
+            Function(q.function_space(), dtype=dtype).assign(p)
     finally:
         group.Free()
 
