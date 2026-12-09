@@ -1,6 +1,6 @@
 from firedrake import *
 from firedrake.petsc import PETSc
-from firedrake.utils import ScalarType
+from firedrake.utils import ScalarType, complex_mode
 from firedrake.solving_utils import DEFAULT_KSP_PARAMETERS
 import pytest
 import numpy as np
@@ -133,7 +133,7 @@ def test_matrixfree_action(a, V, bcs):
 
 
 def assert_matfree_matches_aij(Mmf, Maij):
-    """Compare mult and multTranspose of a matrix-free and an aij PETSc matrix."""
+    """Compare forward, transpose and adjoint actions with an assembled matrix."""
     x, y = Mmf.createVecs()
     x.setRandom()
     y.setRandom()
@@ -148,6 +148,9 @@ def assert_matfree_matches_aij(Mmf, Maij):
     expect = Maij.createVecRight()
     Mmf.multTranspose(y, actual)
     Maij.multTranspose(y, expect)
+    assert (actual - expect).norm() < 1e-12 * max(expect.norm(), 1)
+    Mmf.multHermitian(y, actual)
+    Maij.multHermitian(y, expect)
     assert (actual - expect).norm() < 1e-12 * max(expect.norm(), 1)
 
 
@@ -184,6 +187,8 @@ def test_matrixfree_action_transpose_blocks(case):
                              Function(V), 2, V=V.sub(0))
             bcs = [ebc.extract_form("J"), DirichletBC(V.sub(1), 0, 2), DirichletBC(V.sub(0), 0, 1)]
 
+    if complex_mode:
+        a = (1 + 2j) * a
     Mmf = assemble(a, bcs=bcs, mat_type="matfree").petscmat
     Maij = assemble(a, bcs=bcs, mat_type="aij").petscmat
     assert_matfree_matches_aij(Mmf, Maij)
