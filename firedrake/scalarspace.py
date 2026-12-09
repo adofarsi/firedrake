@@ -92,6 +92,10 @@ class ScalarSpaceBase:
     def comm(self) -> MPI.Comm:
         return self.ufl_domain().comm
 
+    def _needs_transfer(self, other: object) -> bool:
+        return (isinstance(other, ScalarSpaceBase)
+                and MPI.Comm.Compare(self.comm, other.comm) not in (MPI.IDENT, MPI.CONGRUENT))
+
     @property
     def shape(self) -> tuple[int, ...]:
         return self.value_shape
@@ -150,7 +154,7 @@ class ScalarSpace(ScalarSpaceBase, ufl.FunctionSpace):
 
     Examples
     --------
-    >>> P = ScalarSpace(NonSpatialDomain(COMM_WORLD), (2,))
+    >>> P = ValueSpace(COMM_WORLD, (2,))
     >>> h = Function(P, val=[1, 2])
     >>> g = Cofunction(P.dual(), val=[3, 4])
     >>> assemble(action(g, h)).real

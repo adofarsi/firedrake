@@ -489,9 +489,7 @@ class Function(ufl.Coefficient, FunctionMixin):
         return self.assign(PETSc.ScalarType(0), subset=subset)
 
     @PETSc.Log.EventDecorator()
-    @FunctionMixin._ad_annotate_assign
-    @_with_mesh_heavy_cache
-    def assign(self, expr, subset=None, allow_missing_dofs=False):
+    def assign(self, expr, subset=None, allow_missing_dofs=False, **kwargs):
         """Set value to the pointwise value of expr.
 
         Parameters
@@ -512,6 +510,10 @@ class Function(ufl.Coefficient, FunctionMixin):
 
         Notes
         -----
+        For value spaces, a parent value can be assigned to each group of
+        a partition of its communicator. All parent ranks must participate.
+        The adjoint sums one dual value per group.
+
         expr may only contain :class:`Function` s on the same :class:`.WithGeometry` as the
         assignee :class:`Function` or those on the similar spaces on submeshes.
         Similar functionality is available for the augmented assignment
@@ -528,6 +530,17 @@ class Function(ufl.Coefficient, FunctionMixin):
         should be used.
 
         """
+        V = self.function_space()
+        if isinstance(V, ScalarSpace) and isinstance(expr, Function) and V._needs_transfer(expr.function_space()):
+            from firedrake.ensemble.scalar_transfer import ScalarSpaceTransfer
+
+            transfer = ScalarSpaceTransfer(expr.function_space(), V)
+            return transfer._assign(self, expr, subset, **kwargs)
+        return self._assign(expr, subset, allow_missing_dofs, **kwargs)
+
+    @FunctionMixin._ad_annotate_assign
+    @_with_mesh_heavy_cache
+    def _assign(self, expr, subset=None, allow_missing_dofs=False):
         from firedrake.assign import Assigner, parse_subset
 
         subset = parse_subset(subset)

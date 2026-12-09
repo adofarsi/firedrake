@@ -288,6 +288,10 @@ class Cofunction(ufl.Cofunction, CofunctionMixin):
 
         Notes
         -----
+        For dual value spaces, assignment from a partition of the target
+        communicator sums one contribution per group. All target ranks
+        must participate.
+
         expr may only contain :class:`Cofunction` s on the same :class:`.FiredrakeDualSpace` as the
         assignee :class:`Cofunction` or those on the similar spaces on submeshes.
         Similar functionality is available for the augmented assignment
@@ -304,6 +308,12 @@ class Cofunction(ufl.Cofunction, CofunctionMixin):
         """
         from firedrake.assign import Assigner, parse_subset
 
+        V = self.function_space()
+        if isinstance(V, _DualScalarSpace) and isinstance(expr, Cofunction) and V._needs_transfer(expr.function_space()):
+            from firedrake.ensemble.scalar_transfer import ScalarSpaceTransfer
+
+            transfer = ScalarSpaceTransfer(V.dual(), expr.function_space().dual())
+            return transfer._assign(self, expr, subset)
         subset = parse_subset(subset)
 
         # Complete any pending reductions if we are doing subset assignment.

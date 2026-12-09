@@ -11,8 +11,8 @@ import ufl
 
 from firedrake.cofunction import Cofunction
 from firedrake.function import Function
-from firedrake.functionspace import VectorFunctionSpace
-from firedrake.scalarspace import NonSpatialDomain, ScalarSpace
+from firedrake.functionspace import ValueSpace
+from firedrake.scalarspace import ScalarSpace
 from firedrake.utils import ScalarType, complex_mode
 
 if TYPE_CHECKING:
@@ -57,8 +57,7 @@ class MLParameters(ufl.Coefficient):
         size = sum(self._sizes)
         if not size:
             raise ValueError("A parameter vector must contain at least one scalar.")
-        domain = NonSpatialDomain(comm)
-        super().__init__(VectorFunctionSpace(domain, "Real", 0, dim=size))
+        super().__init__(ValueSpace(comm, (size,)))
 
     @property
     def tensors(self) -> tuple[torch.Tensor, ...]:

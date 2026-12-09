@@ -428,14 +428,14 @@ def test_nonspatial_transfer(shape):
     member = int(parent.rank >= (parent.size + 1) // 2)
     group = parent.Split(member, -parent.rank)
     try:
-        P = ScalarSpace(NonSpatialDomain(parent), shape)
-        Q = ScalarSpace(NonSpatialDomain(group), shape)
-        transfer = ScalarSpaceTransfer(P, Q)
+        P = ValueSpace(parent, shape)
+        Q = ValueSpace(group, shape)
         x = np.arange(1, P.dim() + 1) * (1j if complex_mode else 1.0)
         h = Function(P)
         owned = h.dat.data_wo.ravel()
         owned[:] = x[:owned.size]
-        local = transfer.replicate(h)
+        local = Function(Q)
+        assert local.assign(h) is local
         assert np.allclose(local.dat.data_ro_with_halos.ravel(), x)
 
         mesh = UnitIntervalMesh(4, comm=group) if member == 0 else UnitSquareMesh(2, 2, comm=group)
@@ -444,12 +444,29 @@ def test_nonspatial_transfer(shape):
         J = inner(field, local) * dx(domain=mesh)
         group_loss = assemble(J)
         group_gradient = assemble(derivative(J, local))
-        gradient = transfer.adjoint(group_gradient)
+        gradient = Cofunction(P.dual(), val=x.copy())
+        assert gradient.assign(group_gradient) is gradient
         expected = 3 * np.arange(1, P.dim() + 1, dtype=float)
         assert np.allclose(gradient.dat.data_ro_with_halos.ravel(), expected)
         pairing = assemble(action(gradient, h))
         assert pairing == pytest.approx(np.vdot(x, expected))
         assert pairing == pytest.approx(parent.allreduce(group_loss if group.rank == 0 else 0))
+    finally:
+        group.Free()
+
+
+@pytest.mark.parallel(nprocs=3)
+def test_nonspatial_transfer_direction_and_shape():
+    world = COMM_WORLD
+    group = world.Split(int(world.rank == 0))
+    try:
+        p = Function(ValueSpace(world))
+        q = Function(ValueSpace(group))
+        with pytest.raises(CommMismatchError, match="partition"):
+            p.assign(q)
+        shape = () if world.rank == 0 else (2,)
+        with pytest.raises(ValueError, match="same value shape"):
+            Function(ValueSpace(group, shape)).assign(p)
     finally:
         group.Free()
 

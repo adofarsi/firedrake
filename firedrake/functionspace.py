@@ -7,6 +7,7 @@ backwards-compatibility, argument checking, and dispatch.
 import itertools
 import ufl
 import finat.ufl
+from mpi4py import MPI
 
 from pyop3.pyop2_utils import flatten
 
@@ -18,7 +19,33 @@ import numbers
 
 
 __all__ = ("MixedFunctionSpace", "FunctionSpace",
-           "VectorFunctionSpace", "TensorFunctionSpace", "RestrictedFunctionSpace")
+           "VectorFunctionSpace", "TensorFunctionSpace", "RestrictedFunctionSpace", "ValueSpace")
+
+
+def ValueSpace(comm: MPI.Comm | NonSpatialDomain, shape: tuple[int, ...] = (),
+               name: str | None = None) -> ScalarSpace:
+    """Create a space with one shared value of the given shape.
+
+    Parameters
+    ----------
+    comm : mpi4py.MPI.Comm or NonSpatialDomain
+        Passing a communicator declares a new domain. Pass an existing
+        domain to construct a compatible space with the same shape.
+    shape : tuple of int, optional
+        Value shape. The default is a scalar.
+    name : str, optional
+        Name of the space.
+
+    Returns
+    -------
+    ScalarSpace
+        The mesh-independent function space.
+    """
+    if isinstance(comm, MPI.Comm):
+        comm = NonSpatialDomain(comm)
+    elif not isinstance(comm, NonSpatialDomain):
+        raise TypeError("Expected an MPI communicator or a NonSpatialDomain.")
+    return ScalarSpace(comm, shape, name)
 
 
 def _nonspatial_space(domain: NonSpatialDomain, family: str, degree: int | None,

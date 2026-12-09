@@ -549,8 +549,8 @@ def test_mesh_independent_real_space(shape):
     from firedrake.ufl_expr import extract_domains
     from firedrake.utils import ScalarType
 
-    P = ScalarSpace(NonSpatialDomain(COMM_WORLD), shape)
-    Q = ScalarSpace(NonSpatialDomain(COMM_WORLD), shape)
+    P = ValueSpace(COMM_WORLD, shape)
+    Q = ValueSpace(COMM_WORLD, shape)
     assert P != Q and P.dual() != Q.dual()
     assert P.dual().dual() is P
     assert P._ufl_signature_data_({}) == Q._ufl_signature_data_({})
@@ -588,7 +588,7 @@ def test_mesh_independent_real_space(shape):
 @pytest.mark.parametrize("shape", [(), (2,), (2, 2)])
 def test_nonspatial_integral_and_derivative(shape):
     domain = NonSpatialDomain(COMM_WORLD)
-    P = ScalarSpace(domain, shape)
+    P = ValueSpace(domain, shape)
     if not shape:
         assert P == FunctionSpace(domain, "Real", 0)
         from firedrake.functionspace import DualSpace
@@ -600,8 +600,8 @@ def test_nonspatial_integral_and_derivative(shape):
     values = np.arange(1, P.dim() + 1, dtype=float)
     p = Function(P, val=values.copy())
     direction = Function(P, val=2 * values)
-    assert P == ScalarSpace(domain, shape)
-    assert P != ScalarSpace(NonSpatialDomain(COMM_WORLD), shape)
+    assert P == ValueSpace(P.ufl_domain(), shape)
+    assert P != ValueSpace(COMM_WORLD, shape)
 
     for mesh in (UnitIntervalMesh(4), UnitSquareMesh(2, 2)):
         x = SpatialCoordinate(mesh)[0]
