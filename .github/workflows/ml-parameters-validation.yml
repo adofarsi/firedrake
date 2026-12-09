@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: a334ee92165b31a700c99183fa153994ca39b386
+          ref: 1bd8bf22bce6c1c84c0daa6aa09b2f8625ebdcb5
           fetch-depth: 2
           path: firedrake-repo
       - uses: actions/checkout@v7
@@ -86,7 +86,7 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         run: |
           test "$(git -C ufl-src rev-parse HEAD)" = 7e4a437494b83ec5127bd2bb0f7ca981a1d79435
-          test "$(git -C firedrake-repo rev-parse HEAD)" = a334ee92165b31a700c99183fa153994ca39b386
+          test "$(git -C firedrake-repo rev-parse HEAD)" = 1bd8bf22bce6c1c84c0daa6aa09b2f8625ebdcb5
           git -C ufl-src diff --exit-code HEAD
           git -C firedrake-repo diff --exit-code HEAD
       - name: Scalar integration and ownership
