@@ -35,13 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: a6b64e038d777035ca004d859e3d7b2a558f3bef
+          ref: 26df516a94c58ee27457ec39447cde9d4b32e073
           fetch-depth: 2
           path: firedrake-repo
       - uses: actions/checkout@v7
         with:
           repository: adofarsi/ufl
-          ref: 7278d87c16d94a1fe4d063365065704d571e6917
+          ref: 56a8c176521fe6641e3b55f7c0c68f9a0e212bcb
           fetch-depth: 2
           path: ufl-src
       - uses: actions/checkout@v7
@@ -85,8 +85,8 @@ jobs:
       - name: Verify the merged UFL and Firedrake source for the integration runs
         if: always() && steps.install.outcome == 'success'
         run: |
-          test "$(git -C ufl-src rev-parse HEAD)" = 7278d87c16d94a1fe4d063365065704d571e6917
-          test "$(git -C firedrake-repo rev-parse HEAD)" = a6b64e038d777035ca004d859e3d7b2a558f3bef
+          test "$(git -C ufl-src rev-parse HEAD)" = 56a8c176521fe6641e3b55f7c0c68f9a0e212bcb
+          test "$(git -C firedrake-repo rev-parse HEAD)" = 26df516a94c58ee27457ec39447cde9d4b32e073
           git -C ufl-src diff --exit-code HEAD
           git -C firedrake-repo diff --exit-code HEAD
       - name: Scalar integration and ownership
@@ -176,6 +176,14 @@ jobs:
           FIREDRAKE_CACHE_DIR: /tmp/parameters-split-n3
         run: |
           timeout -k 10s 180s mpiexec --oversubscribe -n 3 /tmp/parameters-venv/bin/python validation-src/.github/validation/train_two_meshes.py 2>&1 | tee results/split-n3.log
+      - name: Existing assignment and adjoint regressions
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          cd firedrake-repo
+          /tmp/parameters-venv/bin/python -m pytest -q -m 'not parallel' tests/firedrake/{regression/test_assign,adjoint/test_assignment}.py
+          for ranks in 1 3; do
+            mpiexec --oversubscribe -n "$ranks" /tmp/parameters-venv/bin/python -m pytest -q -m 'parallel[match]' tests/firedrake/regression/test_assign.py
+          done
       - name: Existing ML interfaces and coefficient differentiation
         if: always() && steps.install.outcome == 'success'
         env:

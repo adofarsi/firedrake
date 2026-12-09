@@ -30,15 +30,14 @@ def main() -> None:
         # Both handles reference the same live tensors on this process.
         theta = MLParameters(model.parameters(), comm=training)
         local_theta = MLParameters(model.parameters(), comm=group)
-        transfer = fd.ScalarSpaceTransfer(theta.function_space(), local_theta.function_space())
-        local_theta.assign(transfer.replicate(theta.copy()))
+        local_theta.assign(fd.Function(local_theta.function_space()).assign(theta.copy()))
         optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
 
         prediction = ml_operator(model, V, inputs_format="pointwise")(u, local_theta)
         J = 0.5 * fd.inner(prediction, prediction) * fd.dx
         mesh_loss = fd.assemble(J).real
         loss = training.allreduce(mesh_loss if group.rank == 0 else 0)
-        gradient = transfer.adjoint(fd.assemble(fd.derivative(J, local_theta)))
+        gradient = fd.Cofunction(theta.function_space().dual()).assign(fd.assemble(fd.derivative(J, local_theta)))
 
         optimizer.zero_grad()
         theta.backward(gradient)
