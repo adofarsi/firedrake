@@ -35,13 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 26df516a94c58ee27457ec39447cde9d4b32e073
+          ref: e8f1226b363d2f39cb117a273fa452d3498be235
           fetch-depth: 2
           path: firedrake-repo
       - uses: actions/checkout@v7
         with:
           repository: adofarsi/ufl
-          ref: 56a8c176521fe6641e3b55f7c0c68f9a0e212bcb
+          ref: 7e4a437494b83ec5127bd2bb0f7ca981a1d79435
           fetch-depth: 2
           path: ufl-src
       - uses: actions/checkout@v7
@@ -85,8 +85,8 @@ jobs:
       - name: Verify the merged UFL and Firedrake source for the integration runs
         if: always() && steps.install.outcome == 'success'
         run: |
-          test "$(git -C ufl-src rev-parse HEAD)" = 56a8c176521fe6641e3b55f7c0c68f9a0e212bcb
-          test "$(git -C firedrake-repo rev-parse HEAD)" = 26df516a94c58ee27457ec39447cde9d4b32e073
+          test "$(git -C ufl-src rev-parse HEAD)" = 7e4a437494b83ec5127bd2bb0f7ca981a1d79435
+          test "$(git -C firedrake-repo rev-parse HEAD)" = e8f1226b363d2f39cb117a273fa452d3498be235
           git -C ufl-src diff --exit-code HEAD
           git -C firedrake-repo diff --exit-code HEAD
       - name: Scalar integration and ownership
