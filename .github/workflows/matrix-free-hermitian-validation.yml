@@ -1,0 +1,100 @@
+name: Matrix-free transpose regression
+
+on:
+  push:
+    branches: [codex/validate-matrix-free-hermitian-actions]
+
+permissions:
+  contents: read
+
+jobs:
+  matrix-free:
+    name: Matrix-free (${{ matrix.scalar }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scalar: real
+            image: firedrakeproject/firedrake-vanilla-default@sha256:035dc583f479e07f619a9649edd708fc0fac26ccaa8cb223a9a958ef94691b38
+          - scalar: complex
+            image: firedrakeproject/firedrake-vanilla-complex@sha256:83057cf68867015c678ec08bf9508da6dcd3e3b6c3f984a3811e804611056dd0
+    container:
+      image: ${{ matrix.image }}
+      options: --cpus 2 --memory 6g
+    defaults:
+      run:
+        shell: bash
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      OMPI_ALLOW_RUN_AS_ROOT: 1
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: 1
+      FIREDRAKE_CACHE_DIR: /tmp/matrix-free-cache
+      PYTEST_ADDOPTS: --color=no -o faulthandler_timeout=100
+      SCALAR: ${{ matrix.scalar }}
+      MODULE: tests/firedrake/regression/test_matrix_free.py
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: bc4e300cb889495af614c51bc6d9bc8564e65fb2
+          fetch-depth: 2
+      - name: Install and verify the release checkout
+        id: install
+        run: |
+          git config --global --add safe.directory "$PWD"
+          python3 -m venv --system-site-packages /tmp/matfree-venv
+          source /tmp/matfree-venv/bin/activate
+          python -m pip install -r requirements-build.txt 'mpi-pytest>=2026.0' pytest
+          python -m pip install --no-deps --no-build-isolation --config-settings editable_mode=compat -e .
+          echo "/tmp/matfree-venv/bin" >> "$GITHUB_PATH"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from importlib.metadata import version
+          import firedrake
+          from firedrake.utils import complex_mode
+          from firedrake.petsc import PETSc
+          assert Path(firedrake.__file__).resolve().parent == Path.cwd() / 'firedrake'
+          assert complex_mode == (os.environ['SCALAR'] == 'complex')
+          print('PETSc', PETSc.Sys.getVersion(), 'complex', complex_mode)
+          for package in ('fenics-ufl', 'firedrake-fiat', 'petsc4py', 'mpi-pytest', 'pyadjoint-ad'):
+              print(package, version(package))
+          PY
+          git log -2 --oneline
+      - name: Reproduce both errors on the unmodified release implementation
+        if: matrix.scalar == 'complex'
+        run: |
+          file=firedrake/matrix_free/operators.py
+          trap 'git restore -- "$file"' EXIT
+          git show "HEAD^:$file" > "$file"
+          result=0
+          mpiexec --oversubscribe -n 1 python -m pytest -v --tb=short -m 'parallel[match]' "$MODULE" -k 'test_matrixfree_action_transpose_blocks and component' --junitxml=/tmp/baseline.xml || result=$?
+          test "$result" -eq 1
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse('/tmp/baseline.xml').findall('.//testcase')
+          assert not any(c.find('error') is not None for c in cases)
+          failures = [c for c in cases if c.find('failure') is not None]
+          assert len(failures) == 2
+          for action in ('multTranspose', 'multHermitian'):
+              failure, = [c.find('failure') for c in failures if action in c.get('name')]
+              assert 'expect.norm()' in failure.text, failure.text
+          assert sum(len(c) == 0 for c in cases) == 1
+          PY
+      - name: Run the matrix-free module in serial
+        id: serial
+        if: success() || (failure() && steps.install.outcome == 'success')
+        run: |
+          git diff --exit-code HEAD
+          python -m pytest -q --tb=short -m 'not parallel' "$MODULE"
+      - name: Run the matrix-free module at each MPI process count
+        if: ${{ !cancelled() && steps.serial.outcome != 'skipped' }}
+        run: |
+          set -o pipefail
+          result=0
+          for ranks in 1 2 3 4; do
+            mpiexec --oversubscribe -n "$ranks" python -m pytest -q --tb=short -m 'parallel[match]' "$MODULE" || result=$?
+          done
+          exit "$result"
