@@ -1,0 +1,97 @@
+name: Check interpolation dependency
+on:
+  push:
+    branches: [codex/validate-5683-dec15]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: real
+            image: firedrakeproject/firedrake-vanilla-default@sha256:83b607819ecd38c7505018ddeca5efdf5399f37b6d88351f72915925b56ca42b
+          - mode: complex
+            image: firedrakeproject/firedrake-vanilla-complex@sha256:ff780bbd36bdb5417ab16b48fa436151e6c0cfd4ba985851f50e590556123d18
+    container:
+      image: ${{ matrix.image }}
+      options: --cpus 2 --memory 6g
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      OMPI_ALLOW_RUN_AS_ROOT: 1
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: 1
+      MODE: ${{ matrix.mode }}
+      DUAL: tests/firedrake/regression/test_interp_dual.py
+      INTERP: tests/firedrake/regression/test_interpolate.py
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+      - name: Install current sources
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git log -3 --oneline --first-parent
+          git diff --stat HEAD^ HEAD
+          python3 -m venv --system-site-packages /tmp/venv
+          source /tmp/venv/bin/activate
+          python -m pip install --no-build-isolation --no-deps --config-settings editable_mode=compat -e .
+          python -m pip install 'mpi-pytest>=2026.0' pytest pytest-timeout
+          echo "/tmp/venv/bin" >> "$GITHUB_PATH"
+          python -m pip freeze | grep -Ei 'fiat|ufl|loopy|petsc4py|adjoint'
+          python - <<'PY'
+          import os, firedrake
+          from pathlib import Path
+          from firedrake.utils import complex_mode
+          assert Path(firedrake.__file__).resolve().parent == Path.cwd() / 'firedrake'
+          assert complex_mode == (os.environ['MODE'] == 'complex')
+          PY
+          mkdir -p /tmp/results
+      - name: Compare main, 5683, 5664 and both
+        run: |
+          set -o pipefail
+          result=0
+          for variant in main 5683 5664 both; do
+            case $variant in
+              main|5664) assemble=HEAD^^2 ;;
+              *) assemble=HEAD^ ;;
+            esac
+            case $variant in
+              main|5683) interpolate=HEAD^; target="$DUAL::test_nested_interp_adjoint" ;;
+              *) interpolate=HEAD; target="$INTERP::test_interpolate_base_form_output" ;;
+            esac
+            git restore --source="$assemble" -- firedrake/assemble.py
+            git restore --source="$interpolate" -- firedrake/interpolation.py
+            git rev-parse "$assemble" "$interpolate"
+            export FIREDRAKE_CACHE_DIR=/tmp/cache-$variant
+            for ranks in 1 2; do
+              echo "Testing $variant on $ranks ranks"
+              code=0
+              timeout 200 mpiexec --oversubscribe -n "$ranks" python -m pytest -q -m 'parallel[match]' --tb=short "$target" 2>&1 | tee /tmp/results/$variant-$ranks.log || code=$?
+              echo "$variant ranks=$ranks exit=$code" >> /tmp/results/summary
+              if [[ "$variant" == both || "$variant" == 5683 || "$code" -gt 1 ]]; then
+                if [[ "$code" != 0 ]]; then result=1; fi
+              fi
+            done
+          done
+          cat /tmp/results/summary
+          exit "$result"
+      - name: Run the dual interpolation module on 5683 alone
+        if: always()
+        run: |
+          git restore --source=HEAD^ -- firedrake/assemble.py firedrake/interpolation.py "$INTERP"
+          export FIREDRAKE_CACHE_DIR=/tmp/cache-5683
+          for ranks in 1 2 3; do
+            timeout 300 mpiexec --oversubscribe -n "$ranks" python -m pytest -q -m 'parallel[match]' --tb=short "$DUAL" 2>&1 | tee /tmp/results/module-$ranks.log
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.mode }}
+          path: /tmp/results
