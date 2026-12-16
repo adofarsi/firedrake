@@ -1,0 +1,85 @@
+name: Compare complex demos on main and 5664
+on:
+  push:
+    branches: [codex/validate-5664-dec16]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: firedrakeproject/firedrake-vanilla-complex@sha256:ff780bbd36bdb5417ab16b48fa436151e6c0cfd4ba985851f50e590556123d18
+      options: --cpus 2 --memory 6g
+    env:
+      OMP_NUM_THREADS: 1
+      OPENBLAS_NUM_THREADS: 1
+      OMPI_ALLOW_RUN_AS_ROOT: 1
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: 1
+      PYTEST_ADDOPTS: --color=no
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 8b2d758687fb18fa667c22dc8cbc6f75d09a72d5
+          fetch-depth: 2
+      - uses: actions/checkout@v7
+        with:
+          repository: FEniCS/ufl
+          ref: 435632385de783e60033d45fded813d7b188d62b
+          path: ufl-src
+      - uses: actions/checkout@v7
+        with:
+          repository: firedrakeproject/fiat
+          ref: 3d3535fc6bc9cf954dd56ab813a654c63684c982
+          path: fiat-src
+      - name: Install PR checkout and upstream UFL and FIAT revisions
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git diff --stat HEAD^2 HEAD
+          python3 -m venv --system-site-packages /tmp/venv
+          source /tmp/venv/bin/activate
+          python -m pip install --no-build-isolation --no-deps -e ufl-src
+          python -m pip install --no-build-isolation --no-deps --config-settings editable_mode=compat -e fiat-src -e .
+          python -m pip install 'mpi-pytest>=2026.0' pytest 'pylit==0.8.0' 'vtk==9.7.2'
+          echo "/tmp/venv/bin" >> "$GITHUB_PATH"
+          python -m pip freeze | grep -Ei 'fiat|ufl|loopy|petsc4py|adjoint|pylit|vtk'
+          python - <<'PY'
+          import firedrake, ufl, FIAT, vtk
+          from pathlib import Path
+          from firedrake.utils import complex_mode
+          assert complex_mode
+          for module, directory in [(firedrake,'.'),(ufl,'ufl-src'),(FIAT,'fiat-src')]:
+              print(module.__file__)
+              assert Path(module.__file__).resolve().is_relative_to(Path(directory).resolve())
+          PY
+      - name: Compare the two demos on both revisions
+        run: |
+          for revision in HEAD^2 HEAD; do
+            git restore --source="$revision" -- firedrake/interpolation.py tests/firedrake/regression/test_interpolate.py
+            git diff --exit-code "$revision" -- firedrake tests
+            git rev-parse "$revision"
+            export FIREDRAKE_CACHE_DIR="/tmp/cache-$revision"
+            code=0
+            python -m pytest -v --tb=short tests/firedrake/demos/test_demos_run.py -k 'benney_luke or matrix_free/poisson' --junitxml="/tmp/$revision.xml" || code=$?
+            test "$code" -le 1
+          done
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          def results(revision):
+              cases = ET.parse('/tmp/' + revision + '.xml').findall('.//testcase')
+              assert len(cases) == 2 and all(c.find('skipped') is None and c.find('error') is None for c in cases)
+              return {c.get('name'): c.find('failure').get('message') if c.find('failure') is not None else 'passed' for c in cases}
+          for revision in ('HEAD^2', 'HEAD'):
+              print(revision, results(revision))
+          assert results('HEAD^2') == results('HEAD')
+          PY
+      - name: Check interpolation on one and two ranks
+        if: always()
+        run: |
+          git restore --source=HEAD -- firedrake/interpolation.py tests/firedrake/regression/test_interpolate.py
+          for ranks in 1 2; do
+            mpiexec --oversubscribe -n "$ranks" python -m pytest -q --tb=short -m 'parallel[match]' tests/firedrake/regression/test_interpolate.py::test_interpolate_base_form_output
+          done
